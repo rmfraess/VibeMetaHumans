@@ -1,16 +1,19 @@
-# VibeMetaHumans import_from_custom_mesh tests. Use a disposable VibeUE isolated editor with GeometryScripting and rendering.
-# From its runner script, import this module and collect run()'s report. Never run in a shared editor.
+# VibeMetaHumans import_from_custom_mesh tests. Never run in a shared editor: run it only in a disposable editor process
+# with GeometryScripting and rendering, from a runner that imports this module, calls run() and keeps the returned
+# report (the module writes no report and never quits or closes the editor; executing the file directly refuses).
+# Explicit opt-in, all checked before any fixture, tracking or render: the environment variable VMH_TEST_USERDIR_ROOT
+# names an absolute, existing, dedicated parent folder for disposable runs (never the project folder or one of its
+# parents); the editor was started with -unattended and an explicit -UserDir=<a run folder strictly inside that root>;
+# and the project Saved folder resolves strictly inside that UserDir (so never the project's own or a shared Saved).
 # Conforms blank-template characters to the engine's own MetaHuman template meshes (SKM_Body with SKM_Face as the head,
 # which the tracker finds a face on) and to SKM_Body with a featureless sphere as the head (no face to find). Checks
 # that the default call still solves after a failed tracking (with its warning), that require_face_tracking=True
 # refuses track_face=False before touching the character, stops on a failed tracking before the solve with the
 # tracking evidence and an unchanged character, and solves with real curves and points when the face is found.
-# No sign-in, no optional content. Writes Saved/VibeMetaHumans/tests/import_custom_mesh_strict_tracking.json (one
-# entry per check: ok + details) and quits the editor. Everything goes under a new /Game/VmhTest/FaceTrackStrict_<id>
-# folder, which the test deletes when it ends (create_character saves the character asset). The face renders go to
-# <Saved>/VibeMetaHumans/FaceTrack_<mesh>.png: the test runs only when Saved is a disposable isolated-run UserDir
-# (VibeUE run_isolated_editor) and neither render path exists (a dangling link counts), and refuses before any fixture
-# or tracking otherwise; it deletes only the renders it found absent and this run wrote, never an existing file.
+# No sign-in, no optional content. Everything goes under a new /Game/VmhTest/FaceTrackStrict_<id> folder, which the
+# test deletes when it ends (create_character saves the character asset). The face renders go to
+# <Saved>/VibeMetaHumans/FaceTrack_<mesh>.png: the test refuses when either render path exists (a dangling link
+# counts), and deletes only the renders it found absent and this run wrote, never an existing file.
 import json
 import math
 import os
@@ -29,7 +32,7 @@ SIZE = 512  # tracking image size
 TOL = 0.01  # cm, state comparisons
 SAVED = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())
 RENDERS = os.path.join(SAVED, "VibeMetaHumans")
-OUT = os.path.join(RENDERS, "tests")
+OPT_IN = "VMH_TEST_USERDIR_ROOT"
 HEAD_NAME = "SM_FeaturelessHead"
 
 
@@ -38,12 +41,41 @@ def render_file(renders, mesh_name):
     return os.path.join(renders, "FaceTrack_%s.png" % mesh_name)
 
 
-def render_preflight(saved, renders, mesh_names):
-    """The render paths this run will write, or ValueError before anything runs: Saved must be an isolated run's
-    disposable UserDir, and no render path may exist (os.path.lexists: a dangling link or junction counts)."""
-    norm = os.path.normcase(os.path.abspath(saved)).replace("\\", "/")
-    if "/saved/vibeue/isolatedruns/" not in norm or "/userdir/" not in norm:
-        raise ValueError(f"refusing: Saved {saved} is not a disposable isolated-run UserDir")
+def _real(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _inside(child, parent):
+    """child strictly inside parent (both already resolved)."""
+    return child != parent and os.path.commonpath([child, parent]) == parent
+
+
+def run_isolation(saved, project_dir, command_line, env):
+    """The run's UserDir when this process opted in to a disposable run, else ValueError (see the header)."""
+    root = env.get(OPT_IN, "")
+    if not root or not os.path.isabs(root) or not os.path.isdir(root):
+        raise ValueError(f"refusing: {OPT_IN} must name an existing absolute dedicated runs folder (got {root!r})")
+    root = _real(root)
+    project = _real(project_dir)
+    if root == project or _inside(project, root):
+        raise ValueError(f"refusing: {OPT_IN} {root} is the project folder or contains it")
+    if not re.search(r'(?i)(?:^|\s)-unattended(?=\s|$)', command_line):
+        raise ValueError("refusing: the editor was not started with -unattended")
+    m = re.search(r'(?i)(?:^|\s)-UserDir=(?:"([^"]+)"|(\S+))', command_line)
+    if not m:
+        raise ValueError("refusing: the editor was not started with an explicit -UserDir=")
+    userdir = _real(m.group(1) or m.group(2))
+    if not _inside(userdir, root):
+        raise ValueError(f"refusing: -UserDir {userdir} is not inside {OPT_IN} {root}")
+    if not _inside(_real(saved), userdir):
+        raise ValueError(f"refusing: Saved {saved} is not inside the run's UserDir {userdir}")
+    return userdir
+
+
+def render_preflight(saved, renders, mesh_names, project_dir, command_line, env):
+    """The render paths this run will write, or ValueError before anything runs: the process opted in to a disposable
+    run (run_isolation), and no render path may exist (os.path.lexists: a dangling link or junction counts)."""
+    run_isolation(saved, project_dir, command_line, env)
     paths = [render_file(renders, n) for n in mesh_names]
     taken = [p for p in paths if os.path.lexists(p)]
     if taken:
@@ -238,7 +270,7 @@ def make_sphere_head():
 
 
 EXPECTED = [
-    "preflight: disposable Saved, no existing face render to overwrite",
+    "preflight: opted-in disposable run UserDir, no existing face render to overwrite",
     "fixture: engine body template mesh loads",
     "fixture: engine face template mesh loads",
     "fixture: featureless sphere head",
@@ -279,11 +311,13 @@ def run():
 
 def _run():
     try:
-        paths = render_preflight(SAVED, RENDERS, [HEAD_NAME, FACE.rsplit("/", 1)[-1]])
+        paths = render_preflight(SAVED, RENDERS, [HEAD_NAME, FACE.rsplit("/", 1)[-1]],
+                                 unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()),
+                                 unreal.SystemLibrary.get_command_line(), os.environ)
     except ValueError as e:
-        check("preflight: disposable Saved, no existing face render to overwrite", False, str(e))
+        check("preflight: opted-in disposable run UserDir, no existing face render to overwrite", False, str(e))
         raise
-    check("preflight: disposable Saved, no existing face render to overwrite", True, paths)
+    check("preflight: opted-in disposable run UserDir, no existing face render to overwrite", True, paths)
     S["renders_before"] = {p: False for p in paths}  # only these, found absent, may be deleted by cleanup
     if EAL.does_directory_exist(S["test"]):
         raise RuntimeError(f"{S['test']} already exists; not touching it")
@@ -438,10 +472,5 @@ def cleanup():
 
 
 if __name__ == "__main__":
-    report = run()
-    os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, "import_custom_mesh_strict_tracking.json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2)
-    unreal.log(f"import_custom_mesh_strict_tracking: {report['summary']} {report['failed']} -> {path}")
-    unreal.SystemLibrary.quit_editor()
+    # Executed as a file (for example in a shared editor): refuse without running, writing or quitting anything.
+    raise RuntimeError("import_custom_mesh_strict_tracking: import this module from a disposable test run and call run()")
