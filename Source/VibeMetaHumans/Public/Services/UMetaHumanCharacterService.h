@@ -169,9 +169,14 @@ public:
 	 * are tracked (the auto solve needs them); the camera follows the mesh's own facing. Blocking: a 60k-vertex
 	 * mesh takes 1-3 minutes. Afterwards the character holds the solved body in the MESH'S pose: MetaHumanCharacterExportBlueprintLibrary.export_posed_dna
 	 * before the subsystem's commit_posed_state_as_a_pose.
+	 * When the tracker finds no face, the solve runs on the body alone (a "face tracking failed" warning; the face
+	 * stays the archetype's). bRequireFaceTracking makes that a failure instead: FACE_TRACKING_FAILED, returned
+	 * before the conform with the tracking report (face_tracking; face_render when written): no solve, no reset, no
+	 * tracking stored, so the face and body geometry stay as they were (the character stays open for editing). It needs
+	 * bTrackFace (BAD_ARGS otherwise, before anything is opened or rendered).
 	 */
 	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "VibeMetaHumans|Character")
-	static FString ImportFromCustomMesh(const FString& CharacterPath, const FString& MeshPath, const FString& HeadMeshPath, bool bAutoSolve = true, bool bTrackFace = true, int32 TrackingImageSize = 1024);
+	static FString ImportFromCustomMesh(const FString& CharacterPath, const FString& MeshPath, const FString& HeadMeshPath, bool bAutoSolve = true, bool bTrackFace = true, int32 TrackingImageSize = 1024, bool bRequireFaceTracking = false);
 
 	/**
 	 * A skeletal mesh asset from a DNA (a DNA asset path, or a .dna file on disk): the DNA asset's "Generate Skeletal
