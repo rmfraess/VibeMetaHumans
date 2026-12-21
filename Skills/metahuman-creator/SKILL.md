@@ -132,11 +132,20 @@ grooms under `/Game/MetaHumans/<Name>`.
    import an archetype rig as an offline fallback, but it replaces the face with a generic shape.
    Do not force the high-resolution texture flag as a substitute for real downloaded sources.
 7. Build: use `sub.can_build_meta_human` to check the loaded character, then
-   `build(c, "Cinematic", "Cinematic", "/Game/MetaHumans", "")`. Alternatively, queue
-   `build_async(c, "Cinematic", "Cinematic", "/Game/MetaHumans", "")` and poll
-   `get_build_status(c)` in later calls. Optimized quality Low/Medium/High is for games.
-   The queued build still blocks the game thread once it starts. For a live preview actor, use
-   `sub.spawn_meta_human_actor`; it follows edits and is not the built gameplay Blueprint.
+   `build(c, "Cinematic", "Cinematic", "/Game/MetaHumans", "", False, "/Game/MetaHumans/Trial_Common")`.
+   Full 7-arg signature: `build(character_path, pipeline_type, quality, build_path, name_override,
+   bPreserveBlueprintCustomization=False, common_folder_path="")` (`build_async` takes the same 7 args;
+   poll `get_build_status(c)` for `status`, `common_folder`, `error_code`, `script_messages`, `build_errors`).
+   `common_folder_path` (arg 7, Cinematic/Optimized only) copies shared MetaHuman assets (skeletons,
+   materials, rigs) to that folder instead of leaving plugin references; leave `""` to skip copying.
+   Give trial builds an isolated folder under `/Game` (e.g. `<BuildPath>/Common`): it requires an explicit
+   `build_path` under `/Game`, must not overlap the output folder, and is refused for `UEFN` — otherwise
+   `BAD_COMMON_FOLDER` is returned before anything is built or opened for editing. When set, MetaHuman
+   message-log errors return `BUILD_FAILED` (`build_errors`; requested Blueprint restore still runs) and
+   Control Rig copy messages appear in `script_messages` instead of raising.
+   Optimized quality Low/Medium/High is for games. The queued build still blocks the game thread once it
+   starts. For a live preview actor, use `sub.spawn_meta_human_actor`; it follows edits and is not the built
+   gameplay Blueprint.
 8. Save with `save_deferred(c)` and poll `get_save_status(c)`; it ends the edit session. **Never call `save` (or `MetaHumanCharacterService.save`) on a
    character that is still in an edit session and expect it to return quickly: it now ROUTES to
    `save_deferred` automatically and says so (`routed`), because a save made in the same call that
@@ -368,9 +377,11 @@ with the character facing -Y lands facing +Y in Unreal.
 ```python
 c = "/Game/MetaHumans/MH_Dryad"
 await call_tool("metahuman_toolset.metahuman.MetaHumanToolset.create", asset_path=c)
-r = json.loads(mh.import_from_custom_mesh(c, "/Game/Characters/Dryad/SM_Dryad_conform", "", True, True, 1024))
+r = json.loads(mh.import_from_custom_mesh(c, "/Game/Characters/Dryad/SM_Dryad_conform", "", True, True, 1024, True))
+#   7 args: (character_path, mesh_path, head_mesh_path, bAutoSolve=True, bTrackFace=True, TrackingImageSize=1024, bRequireFaceTracking=False)
 #   -> solved, seconds, facing, height_cm, face_tracking {curves, points}, warnings (feet off the floor, metres, facing)
 #      1-3 minutes blocking for a 60k-vertex mesh; the character now holds the body in the MESH'S pose
+#      Combined or HeadAndBody only (for head-only conforms, use native MetaHumanCharacterEditorSubsystem.conform_to_target_meshes)
 # Export the posed DNA with unreal.MetaHumanCharacterExportBlueprintLibrary.export_posed_dna;
 # commit the A-pose with sub.commit_posed_state_as_a_pose using a native target mesh key.
 # Check their UE 5.9 signatures and parameter structs; do not pass the former wrapper arguments.
@@ -386,12 +397,18 @@ mh.attach_static_mesh_to_blueprint("/Game/MetaHumans/Dryad/BP_Dryad", "Headset",
 ```
 
 What the solver gets wrong is in the mesh (fused fingers, a closed armpit, hair conformed into the skull): fix the
-mesh and run again; `import_from_custom_mesh` returns `warnings` for the feet, the units and the facing. The face
-tracking renders the top 15% of the mesh (or the separate head) front-on, lit from the camera, in a private preview
-scene and writes the picture to `Saved/VibeMetaHumans/FaceTrack_<mesh>.png` (`face_tracking.render`): look at it
-when the tracker finds no face. A head with empty eye sockets or no eyes fails the tracker (the MetaHuman topology
-template did, 2026-10-04; a MetaHuman face with its eyes gave 16 curves / 358 points); then the solve still runs
-on the body and the face stays the archetype's. `export_fbx` fills empty
+mesh and run again; `import_from_custom_mesh` returns `warnings` for the feet, the units and the facing.
+`import_from_custom_mesh` handles `Combined` and `HeadAndBody` targets only (head-only conforms use native
+`MetaHumanCharacterEditorSubsystem.conform_to_target_meshes`). The face tracking renders the top 15% of the mesh
+(or the separate head) front-on, lit from the camera, in a private preview scene and writes the picture to
+`Saved/VibeMetaHumans/FaceTrack_<mesh>.png` (`face_tracking.render`): look at it when the tracker finds no face.
+A head with empty eye sockets or no eyes fails the tracker (the MetaHuman topology template did, 2026-10-04; a
+MetaHuman face with its eyes gave 16 curves / 358 points). By default (`bRequireFaceTracking=False`), the solve
+still runs on the body and the face stays the archetype's with a warning. For **likeness fits**, always pass
+`bRequireFaceTracking=True` (arg 7; Python `require_face_tracking=True`): when tracking fails it returns
+`FACE_TRACKING_FAILED` before the conform (with `face_tracking` and `face_render` when written) — no solve,
+no reset and no tracking stored, leaving the character open for editing. Passing `bRequireFaceTracking=True`
+with `bTrackFace=False` returns `BAD_ARGS` before anything is opened or rendered. `export_fbx` fills empty
 material slots with the default material for the export (an empty slot crashed the engine's exporter).
 Two solves for one character (the AINavigator, 2026-10-05): the solve WITH face landmarks stood the posed body 19 cm
 behind the mesh (and 2% taller), so a bake against its posed DNA missed; the solve WITHOUT (`bTrackFace=False`) sat
@@ -432,7 +449,9 @@ Save with `save_deferred` and verify `get_save_status` before treating the asset
 - Body constraints are rejected on a fixed body type (`FIXED_BODY`); switch to `BlendableBody` first.
 - Body constraints must be copied, adjusted and passed back as a whole array; commit the body
   state afterwards. Activating every constraint once blocked a neck widening; keep only needed
-  constraints active. Changes may move other measurements as a side effect.
+  constraints active. Changes may move other measurements as a side effect. Note that
+  `set_body_constraints`'s JSON `"measurements"` entries echo each constraint's requested
+  `TargetMeasurement`, not a value measured back from a fitted mesh.
 - `sub.can_build_meta_human` may report missing rig or texture sources; complete the cloud steps.
 - The whole-rig DNA import makes the body a fixed type (`fixed_body_type: true`), so body-shape tools
   are rejected afterwards; set body shape first.
@@ -443,9 +462,10 @@ Save with `save_deferred` and verify `get_save_status` before treating the asset
 - A build can take a minute or more (texture bakes, groom bindings). Do not call it in a loop.
 - A REbuild regenerates `BP_<Name>`: components added since (garments, props, a speaker component) are dropped
   and edited properties reset (Body mesh, Face anim class, overrides, tags), and it rewrites the built meshes,
-  grooms and materials (brow/moustache opacity fixes, groom LOD fills, edited hair cards are lost). Pass the last
-  argument `True` to `build` / `build_async` to snapshot and restore every Blueprint in the output folder
-  (report in `preserved`); asset-level edits still have to be redone (`metahuman-wardrobe`).
+  grooms and materials (brow/moustache opacity fixes, groom LOD fills, edited hair cards are lost). Pass `True`
+  as the 6th argument (`bPreserveBlueprintCustomization`) to `build` / `build_async` to snapshot and restore
+  every Blueprint in the output folder (report in `preserved`; arg 7 is `CommonFolderPath`). Asset-level edits
+  still have to be redone (`metahuman-wardrobe`).
 - A build leaves a few dirty `T_PreBakedGroom_*` packages that were never written to disk; saving them fails.
   `build` lists them in `unsaved_ghost_packages`: save the other packages by name, and the ghosts clear on a level
   change plus garbage collection.
