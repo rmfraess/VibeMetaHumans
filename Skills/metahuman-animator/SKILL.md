@@ -1,7 +1,7 @@
 ---
 name: metahuman-animator
 display_name: MetaHuman Animator (offline facial animation)
-description: Turn footage or audio into MetaHuman facial animation, and play it in a game (a face AnimBP with a slot, blinks added to baked clips), with unreal.MetaHumanAnimatorService - ingest a webcam/DSLR video, an iPhone Live Link Face take or a take archive into Footage Capture Data (Epic CaptureManagerToolset), build and auto-rig an Identity from a neutral frame (Mesh to MetaHuman), create MonoFootage / DepthFootage / Audio Performances, process (Epic ProcessPerformance) and export an AnimSequence (Epic) or LevelSequence onto a MetaHuman. Use for "animate the face from this video/phone take/voice line".
+description: Turn footage or audio into MetaHuman facial animation, and play it in a game (a face AnimBP with a slot, blinks added to baked clips), with unreal.MetaHumanAnimatorService - ingest a webcam/DSLR video, an iPhone Live Link Face take or a take archive into Footage Capture Data (Epic CaptureManagerIngestBlueprintLibrary), build and auto-rig an Identity from a neutral frame (Mesh to MetaHuman), create MonoFootage / DepthFootage / Audio Performances, process and export an AnimSequence (Epic MetaHumanAnimatorScriptingSubsystem) or LevelSequence onto a MetaHuman. Use for "animate the face from this video/phone take/voice line".
 vibeue_classes:
   - MetaHumanAnimatorService
 unreal_classes:
@@ -30,75 +30,82 @@ keywords:
 import json, unreal
 anim = unreal.MetaHumanAnimatorService
 # Epic AI tools (inside execute_python): await call_tool("<Toolset.Full.Name>.<Tool>", camelCaseParam=value)
-CM   = "CaptureManagerToolset.CaptureManagerIngestTools"
-PERF = "MetaHumanAnimatorToolset.MetaHumanAnimatorPerformanceTools"
-IDT  = "MetaHumanAnimatorToolset.MetaHumanAnimatorIdentityTools"
-INS  = "CaptureManagerToolset.CaptureManagerInspectionTools"
-EXP  = "MetaHumanAnimatorToolset.MetaHumanAnimatorExportTools"
+CM  = "CaptureManagerIngestBlueprint.CaptureManagerIngestBlueprintLibrary"     # ingest
+MHA = "MetaHumanAnimatorScripting.MetaHumanAnimatorScriptingSubsystem"        # Identity, solve, export
+INS = "CaptureManagerToolset.CaptureManagerInspectionTools"
 ```
 
-Ingest, processing, identity auto-rig / prepare and AnimSequence export are Epic's own tools now
-(`CaptureManagerToolset`, `MetaHumanAnimatorToolset`, `EditorToolset`; the plugin declares them as optional
-dependencies, and the project must enable them, e.g. via `AllToolsets` / `AllMetaHumanToolsets`).
-This service keeps Performance creation, configuration, status, cancel and Level Sequence export.
+Ingest, Identity, solving and AnimSequence export are Epic's own tools. The `MHA` tools belong to the MetaHuman
+Animator plugin (required by this one), which also enables Capture Manager Editor, the owner of the `CM` tools.
+`INS` needs `CaptureManagerToolset` (included in `AllMetaHumanToolsets`) and `ObjectToolset` needs `EditorToolset`
+(included in `AllToolsets`): optional dependencies the project must enable. This service keeps Performance creation,
+configuration, Level Sequence export and the face clip helpers.
 
 ## Choose the route by input
 
-| Input | Native capture tool | Identity | Performance input |
+| Input | Ingest tool (on `CM`) | Identity | Performance input |
 |---|---|---|---|
-| Webcam / DSLR / phone video | `CaptureManagerToolset.CaptureManagerIngestTools.IngestMonoVideo` | none | `MonoFootage` |
-| Live Link Face take with depth | `CaptureManagerToolset.CaptureManagerIngestTools.IngestLiveLinkFace` | prepared | `DepthFootage` |
-| `.cptake` archive | `CaptureManagerToolset.CaptureManagerIngestTools.IngestTakeArchive` | depends on contents | as appropriate |
+| Webcam / DSLR / phone video | `StartMonoVideoIngest(videoFilePath, audioFilePath, slate, takeNumber)` | none | `MonoFootage` |
+| Live Link Face take with depth | `StartLiveLinkFaceIngest(takeDirectoryPath)` | prepared | `DepthFootage` |
+| `.cptake` archive | `StartTakeArchiveIngest(takeArchivePath)` | depends on contents | as appropriate |
 | SoundWave asset | none | none | `Audio` |
 
-Use `CaptureManagerToolset.CaptureManagerIngestTools.ScanForTakes` to find takes. Check its
-truncation flag. ARKit-mode takes have no depth and use the MonoFootage route.
+`ScanForTakes(searchDirectory)` on `CM` finds takes and returns synchronously; check `bTruncated`. ARKit-mode
+takes have no depth and use the MonoFootage route.
 
 ## Workflow
 
-1. Ingest footage with the matching Capture Manager tool. These ingests are asynchronous: wait for
-   completion and use the returned capture-data asset, not a guessed path. Call through
-   `vibeue.exec_tool(toolset, tool, args)` and inspect `vibeue.get_toolset_schema(toolset)` for
-   parameters and async result handling. Good video has a well-lit, forward-facing face.
-2. For depth, use `MetaHumanAnimatorToolset.MetaHumanAnimatorIdentityTools` via `call_tool` or
-   `vibeue.exec_tool`: create the Identity from footage (inspect the toolset schema for its exact
-   name) → `PromoteAndTrackFrame` → `ConformIdentityFace`
-   → `GenerateIdentityRig` → optionally `FitIdentityTeeth` → `PrepareIdentityForPerformance`.
-   These are asynchronous: wait for each result and use `InspectIdentity` to inspect state; confirm
-   rigging has completed and DNA exists before preparing and processing. To seed a character from the Identity, use the native
+1. Ingest footage with the matching `CM` tool. Ingest starts are asynchronous: `await call_tool(...)` and use the
+   returned `captureDataAssetPath["refPath"]`, not a guessed path. Good video has a well-lit, forward-facing face.
+2. For depth, build an Identity with the `MHA` tools, in order:
+   `CreateIdentityFromFootage(captureData, bAddTeethPose, outputLocation)` →
+   `PromoteAndTrackFrame(identity, poseType, frameNumber, bIsFrontView)` (`poseType` `Neutral`; ask the user for the
+   frame and whether it is frontal; mark exactly one neutral frame as front view) → `ConformIdentityFace(identity)` → `GenerateIdentityRig(identity)` →
+   `PrepareIdentityForPerformance(identity)`. Await each one; a failure fails the call with a labelled error. Each
+   returns `identity`, `identityAssetPath` and a `gateLedger` (`stage`, `bSatisfied`, `blockingReason`);
+   `PromoteAndTrackFrame` nests them under `base`; check its top-level `bHasValidContourData`.
+   `InspectIdentity(identity)` reads that ledger from an existing asset. Rig generation fits the teeth itself when a
+   Teeth pose has a tracked frame: call `FitIdentityTeeth` only to re-fit or for a pose tracked later, then prepare
+   again (it discards the trained solvers). To seed a character from the Identity, use the native
    `unreal.MetaHumanCharacterEditorSubsystem.import_from_identity` in an acquired edit session.
    Identity auto-rig requires Epic login; `unreal.MetaHumanIdentity.log_in_to_auto_rig_service` is
-   an instance method on the loaded Identity. Body type index 1–6 picks the preview preset.
-3. Create, configure and process in one call with Epic's
-   `MetaHumanAnimatorToolset.MetaHumanAnimatorPerformanceTools`: `InspectFootageForPerformance(footage)`
-   first, then `GenerateAnimationFromFootage(footage, params)` (pick `params.inputType` from the
-   inspection; DepthFootage needs `params.identity`, MonoFootage needs `params.cameraIndex`) or
-   `GenerateAnimationFromAudio(audio, params)` (mood, intensity and MouthOnly/FullFace are in `params`).
-   Both are async; after completion read `animationDataStatus` and `diagnostics`, not just `bSucceeded`,
-   and reuse `performanceAssetPath` instead of re-running. To re-solve an existing Performance with
-   overrides, use `ProcessPerformance`.
+   an instance method on the loaded Identity.
+3. Create, configure and solve in one call. For footage, `InspectFootageForPerformance(footage)` first (check
+   `errorCode`, `errorMessage`, `nextAction`), then `GenerateAnimationFromFootage(footage, params, outputLocation)`:
+   pick `params.inputType` from the inspection and copy its `frameRange` to `params.processingFrameRange`.
+   MonoFootage and DepthFootage need `params.cameraIndex` (a `views[].index`) unless the footage has one view;
+   DepthFootage also needs `params.identity`. For audio, `GenerateAnimationFromAudio(audio, params, outputLocation)`
+   (`mood`, `moodIntensity` and `outputControls` MouthOnly/FullFace are in `params`). `outputLocation` is
+   `{packagePath, assetName}`. Both are async with no success flag (a failure fails the call): read
+   `animationDataStatus` and `diagnostics`, and reuse `performanceAssetPath["refPath"]` instead of re-running. To
+   re-solve an existing Performance with overrides, use `ProcessPerformance(performance, params)`.
 4. To create a blank Performance without solving it: `f = unreal.MetaHumanPerformanceFactoryNew()`,
    `p = unreal.AssetToolsHelpers.get_asset_tools().create_asset('Perf_x', '/Game/MHA', unreal.MetaHumanPerformance, f)`,
    then set `input_type` / `audio` with `p.set_editor_property`. Edit settings with
-   `EditorToolset.ObjectToolset.SetProperties` and read them back with `GetProperties`. Inspect any Performance
-   with `p.can_process()`, `p.is_processing()`, `p.can_export_animation()` and
-   `p.diagnostics_indicates_processing_issue()` (the engine has no status tool);
+   `EditorToolset.ObjectToolset.SetProperties` and read them back with `GetProperties`.
+   `GetProcessingReadiness(performance)` says whether it can process and why not. No tool says whether a pipeline is
+   running: use `p.is_processing()`, `p.can_export_animation()` and `p.diagnostics_indicates_processing_issue()`;
    `unreal.MetaHumanPerformance.cancel_pipeline` cancels a running pipeline on the loaded asset.
-5. Export animation with `unreal.MetaHumanAnimatorExportTools.export_performance_animation_sequence`,
-   or a Level Sequence with `unreal.MetaHumanPerformanceExportUtils.export_level_sequence`.
-   Inspect the engine API signatures and settings before calling: these APIs do not accept the old
-   wrapper's path-and-flags argument list. Set the target skeleton explicitly for animation export;
-   a built MetaHuman's Face component can play the sequence. Open results with
-   `unreal.get_editor_subsystem(unreal.AssetEditorSubsystem).open_editor_for_assets`.
+5. Export with `ExportPerformanceAnimationSequence(performance, options)`, synchronous: `options.assetPath` (folder)
+   and `options.assetName`; it never overwrites, and returns `bCompleted`, `errorCode`, `errorMessage`,
+   `nextAction` and `animationSequencePath`. A face-only export binds the face archetype skeleton unless
+   `options.targetSkeletonOrSkeletalMesh` is set; a built MetaHuman's Face component can play it. For a Level
+   Sequence use `unreal.MetaHumanPerformanceExportUtils.export_level_sequence` (inspect its settings object first).
+   Open results with `unreal.get_editor_subsystem(unreal.AssetEditorSubsystem).open_editor_for_assets`.
 
-For AI tool schemas:
+Audio to AnimSequence:
 
 ```python
-import vibeue
-print(vibeue.get_toolset_schema("CaptureManagerToolset.CaptureManagerIngestTools"))
-print(vibeue.get_toolset_schema("MetaHumanAnimatorToolset.MetaHumanAnimatorPerformanceTools"))
-print(vibeue.get_toolset_schema("MetaHumanAnimatorToolset.MetaHumanAnimatorIdentityTools"))
+r = await call_tool(MHA + ".GenerateAnimationFromAudio", audio=unreal.load_asset("/Game/Audio/VO_line01"),
+    params={"mood": "Neutral"}, outputLocation={"packagePath": "/Game/MHA", "assetName": "PERF_line01"})
+assert r["animationDataStatus"] == "Produced", (r["animationDataStatus"], r["diagnostics"])   # PartiallyProduced: report it, export only if it suits
+x = await call_tool(MHA + ".ExportPerformanceAnimationSequence",
+    performance=unreal.load_asset(r["performanceAssetPath"]["refPath"]),
+    options={"assetPath": "/Game/Anims/Face", "assetName": "FA_line01"})
+assert x["bCompleted"], (x["errorCode"], x["errorMessage"], x["nextAction"])
 ```
+
+Tool schemas: `import vibeue`, then `print(vibeue.get_toolset_schema(name))` with a full toolset name from above.
 
 ## Face clips in a game (baked lip sync)
 
@@ -126,11 +133,11 @@ anim.add_blinks("/Game/Anims/Face", 2.8, 4.2, False, '{"name_prefix": "FA_", "sa
 ## Gotchas
 
 - Capture data assets land under `/Game/MHA` style folders chosen by Capture Manager settings; the
-  ingest result gives the real path, use it.
+  ingest result's `captureDataAssetPath` gives the real path, use it.
 - One performance processes at a time. Check the async result and `p.is_processing()` after a timeout
   rather than starting the operation again.
-- An identity must be prepared (`face.has_predictive_solvers`) before a DepthFootage performance
-  reports `can_process`.
+- An Identity must be prepared before a DepthFootage performance can process: `InspectIdentity`'s `gateLedger`
+  stages `AutoRigged` and `PerformanceReady` must both be `bSatisfied`.
 - Epic's own sample scripts use mood names like `HAPPY`; the 5.8 enum names are `Happiness`,
   `Sadness`, etc. The service accepts enum names case-insensitively.
 - **Face clips played as montages do not show on the plugin's face AnimBP.** `/MetaHumanCharacter/Face/ABP_Face`

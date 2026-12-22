@@ -11,10 +11,10 @@
  *
  * A MetaHuman Identity asset turns a neutral-expression frame of depth footage (an iPhone
  * Live Link Face take captured in MetaHuman Animator mode, ingested with
- * Epic's CaptureManagerIngestTools.IngestLiveLinkFace) into a conformed template mesh, then the
+ * Epic's CaptureManagerIngestBlueprintLibrary.StartLiveLinkFaceIngest) into a conformed template mesh, then the
  * MetaHuman cloud service turns that into a rigged face (DNA). A prepared identity is required to
  * process DEPTH footage performances; it can also be imported into a MetaHuman Character
- * (MetaHumanCharacterService.import_from_identity) to get a likeness.
+ * (unreal.MetaHumanCharacterEditorSubsystem.import_from_identity) to get a likeness.
  *
  * Monocular webcam video does not produce depth, so it cannot create an identity; use it for
  * MonoFootage performances instead.
@@ -22,8 +22,10 @@
  * Python Usage:
  *   svc = unreal.MetaHumanIdentityService
  *   r = svc.create_identity_from_footage("/Game/MHA", "ID_Kevin", "/Game/MHA/Take01_FootageCaptureData", 120, 1, True, False)
- *   svc.get_status("/Game/MHA/ID_Kevin")                 # poll auto_rig_in_progress until false and has_dna is true
- *   # then Epic's MetaHumanAnimatorIdentityTools.PrepareIdentityForPerformance (identity=...) trains the predictive solvers (needed for depth performances); save with AssetToolset.SaveAsset
+ *   # MHA = "MetaHumanAnimatorScripting.MetaHumanAnimatorScriptingSubsystem"
+ *   # poll until the gateLedger stage "AutoRigged" is bSatisfied:
+ *   # await call_tool(MHA + ".InspectIdentity", identity={"refPath": "/Game/MHA/ID_Kevin.ID_Kevin"})
+ *   # then MHA + ".PrepareIdentityForPerformance" (identity=...) trains the predictive solvers (needed for depth performances); save with AssetToolset.SaveAsset
  */
 UCLASS(BlueprintType)
 class VIBEMETAHUMANS_API UMetaHumanIdentityService : public UToolsetDefinition

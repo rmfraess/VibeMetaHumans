@@ -1821,7 +1821,7 @@ FString UMetaHumanCharacterService::ImportFromCustomMesh(const FString& Characte
 		Out->SetStringField(TEXT("character"), Ctx.Character->GetPathName());
 		return VmhJson::Error(TEXT("CONFORM_FAILED"), TEXT("ConformToTargetMeshes returned false (see the Output Log; a mesh in metres, lying down, or without a head is the usual cause)"), Out);
 	}
-	Out->SetStringField(TEXT("next"), TEXT("save_posed_dna (the baking target, in this pose) then commit_a_pose, request_auto_rig, request_texture_sources, build"));
+	Out->SetStringField(TEXT("next"), TEXT("MetaHumanCharacterExportBlueprintLibrary.export_posed_dna (the baking target, in this pose) then MetaHumanCharacterEditorSubsystem.commit_posed_state_as_a_pose, request_auto_rigging, request_texture_sources, build"));
 	return CharacterResult(Ctx, Out);
 }
 
@@ -3109,7 +3109,7 @@ FString UMetaHumanCharacterService::CreateCharacter(const FString& PackagePath, 
 
 	Out->SetStringField(TEXT("character"), Character->GetPathName());
 	Out->SetBoolField(TEXT("optional_content_installed"), FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled());
-	Out->SetStringField(TEXT("next"), TEXT("set_body_shape / set_skin_tone / set_settings, then request_auto_rig and build"));
+	Out->SetStringField(TEXT("next"), TEXT("set_body_constraints / set_settings, then MetaHumanCharacterEditorSubsystem.request_auto_rigging, request_texture_sources and build"));
 	return VmhJson::Ok(Out);
 }
 

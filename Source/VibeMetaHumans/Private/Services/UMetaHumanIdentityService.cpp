@@ -194,11 +194,11 @@ FString UMetaHumanIdentityService::CreateIdentityFromFootage(const FString& Pack
 		if (Identity->IsLoggedInToService())
 		{
 			Identity->CreateDNAForIdentity(/*bLogOnly*/ true);
-			Out->SetStringField(TEXT("auto_rig"), TEXT("requested (asynchronous) - poll get_status until auto_rig_in_progress is false and face.has_dna is true, then call MetaHumanAnimatorIdentityTools.PrepareIdentityForPerformance"));
+			Out->SetStringField(TEXT("auto_rig"), TEXT("requested (asynchronous) - poll MetaHumanAnimatorScriptingSubsystem.InspectIdentity until the gateLedger stage AutoRigged is bSatisfied, then call PrepareIdentityForPerformance on the same subsystem"));
 		}
 		else
 		{
-			Out->SetStringField(TEXT("auto_rig"), TEXT("skipped: not logged in to the MetaHuman service. Call log_in_to_service, then MetaHumanAnimatorIdentityTools.GenerateIdentityRig."));
+			Out->SetStringField(TEXT("auto_rig"), TEXT("skipped: not logged in to the MetaHuman service. Call log_in_to_auto_rig_service on the Identity asset, then MetaHumanAnimatorScriptingSubsystem.GenerateIdentityRig."));
 		}
 	}
 	else if (bPrepareForPerformance)

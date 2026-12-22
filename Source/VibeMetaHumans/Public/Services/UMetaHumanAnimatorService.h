@@ -11,21 +11,22 @@
  * animation out.
  *
  * Three routes, matching the input types of a MetaHuman Performance asset:
- *  - MonoFootage: a webcam/DSLR video file (CaptureManagerIngestTools.IngestMonoVideo) - no identity needed.
+ *  - MonoFootage: a webcam/DSLR video file (CaptureManagerIngestBlueprintLibrary.StartMonoVideoIngest) - no identity needed.
  *  - DepthFootage: an iPhone Live Link Face take recorded in MetaHuman Animator mode
- *    (CaptureManagerIngestTools.IngestLiveLinkFace) plus a prepared MetaHuman Identity of the performer.
+ *    (CaptureManagerIngestBlueprintLibrary.StartLiveLinkFaceIngest) plus a prepared MetaHuman Identity of the performer.
  *  - Audio: a SoundWave asset - no footage, no identity.
- * Footage ingest, processing (MetaHumanAnimatorPerformanceTools.ProcessPerformance, async) and
- * animation export (MetaHumanAnimatorExportTools.ExportPerformanceAnimationSequence) are Epic's own
- * AI tools, as are cancelling and the Level Sequence export; this service adds the post-processing helpers.
+ * Footage ingest (async), processing (MetaHumanAnimatorScriptingSubsystem.ProcessPerformance, async) and animation
+ * export (MetaHumanAnimatorScriptingSubsystem.ExportPerformanceAnimationSequence) are Epic's own AI tools; this
+ * service adds Performance creation and configuration, Level Sequence export and the face clip helpers.
  *
  * Python Usage:
  *   svc = unreal.MetaHumanAnimatorService
- *   # cd = (await call_tool("CaptureManagerToolset.CaptureManagerIngestTools.IngestMonoVideo", videoFilePath=..., audioFilePath="", slate="line01", takeNumber=1))["captureDataAssetPath"]
- *   # InspectFootageForPerformance(Footage=cd) gives Views[].Index and FrameRange, then:
- *   # await call_tool("MetaHumanAnimatorToolset.MetaHumanAnimatorPerformanceTools.GenerateAnimationFromFootage", Footage=cd, Params={"InputType": "MonoFootage", "CameraIndex": 0, "ProcessingFrameRange": <FrameRange>}, OutputLocation={"AssetPath": "/Game/MHA", "AssetName": "Perf_line01"})
+ *   # MHA = "MetaHumanAnimatorScripting.MetaHumanAnimatorScriptingSubsystem"
+ *   # cd = (await call_tool("CaptureManagerIngestBlueprint.CaptureManagerIngestBlueprintLibrary.StartMonoVideoIngest", videoFilePath=..., audioFilePath="", slate="line01", takeNumber=1))["captureDataAssetPath"]
+ *   # InspectFootageForPerformance(footage=cd) gives views[].index and frameRange, then:
+ *   # await call_tool(MHA + ".GenerateAnimationFromFootage", footage=cd, params={"inputType": "MonoFootage", "cameraIndex": 0, "processingFrameRange": <frameRange>}, outputLocation={"packagePath": "/Game/MHA", "assetName": "Perf_line01"})
  *   # audio only:
- *   # await call_tool("MetaHumanAnimatorToolset.MetaHumanAnimatorPerformanceTools.GenerateAnimationFromAudio", Audio=<SoundWave refPath>, Params={}, OutputLocation={"AssetPath": "/Game/MHA", "AssetName": "Perf_vo01"})
+ *   # await call_tool(MHA + ".GenerateAnimationFromAudio", audio=<SoundWave>, params={}, outputLocation={"packagePath": "/Game/MHA", "assetName": "Perf_vo01"})
  *   # mood / output controls / head movement: EditorToolset.ObjectToolset.SetProperties on the Performance
  */
 UCLASS(BlueprintType)
