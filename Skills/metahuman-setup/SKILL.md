@@ -25,15 +25,16 @@ svc = unreal.MetaHumanSetupService
 Run first in any MetaHuman session (inside `execute_python`):
 
 ```python
-plugins = await call_tool("PluginToolset.PluginToolset.ListEnabledPlugins")
-optional = unreal.MetaHumanGeneratorSubsystemWrapper.is_optional_content_installed()
-creator = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem) is not None
+status = json.loads(svc.get_status())
+plugins = status["plugins"]                       # name -> "enabled" | "disabled" | "missing"
+optional = status["optional_content_installed"]
+creator = status["character_editor_subsystem"]
 ```
 
 | Check | If bad |
 |---|---|
-| a MetaHuman plugin missing from `plugins` | Ask the user to enable it in Edit → Plugins (or the `.uproject`) and restart; nothing else fixes this |
-| `optional` is False ("MetaHuman Creator Core Data" launcher option) | Presets, wardrobe items and texture synthesis are unavailable. Creator still works from the blank template; Animator and Live Link are unaffected. Tell the user how to install it (Epic Games Launcher → Library → engine → Options) |
+| `plugins.<Name>` is `disabled` or `missing` for a plugin the chosen workflow needs | `disabled`: ask the user to enable it in Edit → Plugins (or the `.uproject`) and restart. `missing`: it is not installed. `MetaHumanGenerator` showing `disabled` is expected and needs no action |
+| `optional` is False ("MetaHuman Creator Core Data" launcher option) | Presets, wardrobe items and texture synthesis are unavailable. Creator still works from the blank template; Animator and Live Link are unaffected. Do not edit skin without it: changing the body texture index or moving skin `u` across 0.5 can hit an engine `check` and stop the editor if the texture is missing (read from source, not reproduced). Tell the user how to install it (Epic Games Launcher → Library → engine → Options) |
 | `creator` is False | Creator plugin not loaded |
 
 Asset counts come from `EditorToolset.AssetToolset.FindAssets` (below); zero presets with optional

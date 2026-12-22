@@ -82,8 +82,7 @@ calling an engine tool: its arguments and results differ from the former service
 ```python
 import json, unreal, vibeue
 mh = unreal.MetaHumanCharacterService
-c = "/Game/MetaHumans/MH_Hero"
-await call_tool("metahuman_toolset.metahuman.MetaHumanToolset.create", asset_path=c)
+c = json.loads(mh.create_character("/Game/MetaHumans", "MH_Hero", ""))["character"]
 # Add the character for native edits and release it when done; see metahuman-creator.
 # After rigging and downloading textures, build synchronously:
 b = json.loads(mh.build(c, "Cinematic", "Cinematic", "/Game/MetaHumans", ""))

@@ -68,7 +68,7 @@ download's completion callback dereferences the character and crashes the Editor
 
 1. **One character at a time.** Native subsystem edits require an edit session: add the character
    with `try_add_object_to_edit`, and release it with `remove_object_to_edit` only if acquired.
-   The MetaHumanGenerator toolset also provides session-based editing. Use deferred save and check status.
+   Use deferred save and check status.
 2. **Rig before you animate.** A character shows `rig_state: "Rigged"` in `get_summary` only after
    rigging. Only a rigged character assembles with a working face rig for Animator and Live Link.
 3. **Pick the Animator route by input.** Plain video → `MonoFootage`; an iPhone take in MetaHuman

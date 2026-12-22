@@ -9,9 +9,9 @@
 /**
  * MetaHuman Setup Service - environment checks and asset discovery for MetaHuman work.
  *
- * Check the environment first: PluginToolset.PluginToolset.ListEnabledPlugins for plugins, and
- * unreal.MetaHumanGeneratorSubsystemWrapper.is_optional_content_installed() for the "MetaHuman
- * Creator Core Data" optional content (presets, texture synthesis and the wardrobe library depend on it).
+ * Check the environment first: unreal.MetaHumanSetupService.get_status() reports the plugins and whether
+ * the "MetaHuman Creator Core Data" optional content is installed (presets, texture synthesis and the
+ * wardrobe library depend on it).
  *
  * Python Usage:
  *   import unreal, json

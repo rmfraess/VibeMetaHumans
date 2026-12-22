@@ -56,16 +56,20 @@ grooms under `/Game/MetaHumans/<Name>`.
 
 ## Workflow
 
-1. Blank template: `await call_tool("metahuman_toolset.metahuman.MetaHumanToolset.create", asset_path="/Game/MetaHumans/MH_Hero")`.
+1. Blank template: `c = json.loads(mh.create_character("/Game/MetaHumans", "MH_Hero", ""))["character"]` (empty preset path).
    From a preset or any existing character: `await call_tool("EditorToolset.AssetToolset.Duplicate", path="<preset asset>", newPath="/Game/MetaHumans/MH_Hero")`.
    Presets live in `/MetaHumanCharacter/Optional/Presets` (optional content) or can be any existing
-   character; the new asset copies its state.
+   character; the new asset copies its state. Then set `c` to the new asset's path.
 2. Open for native edits: obtain `sub = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)`
    and load the character object. Acquire `sub.try_add_object_to_edit(character)`; if it returns false,
-   do not release a session you did not acquire. The `metahuman_toolset.metahuman.MetaHumanToolset`
-   also exposes `begin_edit`, `set_body_shape` and `set_skin_tone` with session-based arguments;
-   inspect its schema with `vibeue.get_toolset_schema` before `vibeue.exec_tool`. Its edit session is
-   not interchangeable with the old service's path argument. End an owned session when done.
+   do not release a session you did not acquire. For body and look, the service takes the asset path:
+   `mh.set_body_constraints(c, json.dumps({"Height": 168, "Fat": 0.25, "Muscularity": 0.7}))` (Height in cm,
+   others 0..1; commits the body and re-aligns the neck) and
+   `mh.set_settings(c, "skin", json.dumps({"skin": {"u": 0.5, "v": 0.45}}))` (skin needs the optional content;
+   only the fields present change; sections `skin`, `eyes`, `makeup`, `head`, `face_evaluation`, `viewport`;
+   `mh.get_settings(c, section)` shows the fields). Both use the open edit session, or open one and leave it
+   open; neither saves (see step 8). To know whether that session is yours, check
+   `sub.is_object_added_for_editing(character)` before the first call. End an owned session when done.
    For finer control use `sub.get_body_constraints` and `sub.set_body_constraints`, passing the full
    constraint array, then `sub.commit_body_state`. Fixed legacy proportions: `set_body_type`.
 3. Face: `sub.get_face_model_coefficients` / `sub.set_face_model_coefficients`, or
@@ -82,7 +86,7 @@ grooms under `/Game/MetaHumans/<Name>`.
    the targets and holds every other landmark until the residuals converge (the native calls do neither).
    Remove the character's grooms first (the capture and the moves both refuse while any are worn); ear landmarks
    are refused unless `bAllowEars`.
-4. Look: skin tone is lightness and redness; use the native session tool above or read
+4. Look: skin tone is lightness and redness; use `mh.set_settings` above or read
    `character.skin_settings`, modify the copy and call `sub.commit_skin_settings(character, settings)`.
    Do likewise with eyes, makeup and head settings and their matching subsystem commit functions.
    For eyes, read `character.get_editor_property("eyes_settings")`, edit the struct and call
@@ -375,8 +379,7 @@ clear of the body and the fingers apart, bald, no eyelashes, nothing worn above 
 with the character facing -Y lands facing +Y in Unreal.
 
 ```python
-c = "/Game/MetaHumans/MH_Dryad"
-await call_tool("metahuman_toolset.metahuman.MetaHumanToolset.create", asset_path=c)
+c = json.loads(mh.create_character("/Game/MetaHumans", "MH_Dryad", ""))["character"]
 r = json.loads(mh.import_from_custom_mesh(c, "/Game/Characters/Dryad/SM_Dryad_conform", "", True, True, 1024, True))
 #   7 args: (character_path, mesh_path, head_mesh_path, bAutoSolve=True, bTrackFace=True, TrackingImageSize=1024, bRequireFaceTracking=False)
 #   -> solved, seconds, facing, height_cm, face_tracking {curves, points}, warnings (feet off the floor, metres, facing)

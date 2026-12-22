@@ -20,8 +20,8 @@
  * Python Usage:
  *   svc = unreal.MetaHumanCharacterService
  *   r = svc.create_character("/Game/MetaHumans", "MH_Hero", "")                  # blank template (or a preset path)
- *   # Body shape: metahuman_toolset.metahuman.MetaHumanToolset.set_body_shape with an edit session.
- *   # Skin tone: metahuman_toolset.metahuman.MetaHumanToolset.set_skin_tone with an edit session.
+ *   svc.set_body_constraints("/Game/MetaHumans/MH_Hero", '{"Height":168,"Fat":0.25}')       # body shape
+ *   svc.set_settings("/Game/MetaHumans/MH_Hero", "skin", '{"skin":{"u":0.5,"v":0.45}}')      # skin tone (optional content)
  *   # Settings: read the character struct and commit via unreal.MetaHumanCharacterEditorSubsystem.
  *   # Rig: unreal.MetaHumanCharacterEditorSubsystem.request_auto_rigging (cloud), then svc.get_auto_rig_status(path)
  *   svc.build("/Game/MetaHumans/MH_Hero", "Cinematic", "Cinematic", "/Game/MetaHumans", "")
